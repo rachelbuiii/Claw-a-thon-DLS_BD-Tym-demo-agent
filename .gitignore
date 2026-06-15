@@ -1,0 +1,7 @@
+.greennode.json
+.env
+.env.deploy
+__pycache__/
+*.pyc
+*.pyo
+.claude/
