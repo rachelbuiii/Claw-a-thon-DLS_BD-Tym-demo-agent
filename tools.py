@@ -719,3 +719,346 @@ def fetch_url(url: str) -> str:
 
     except Exception as e:
         return f"Lỗi khi fetch URL: {str(e)}"
+
+
+# ─── BD Dashboard Generator ───────────────────────────────────────────────────
+
+def generate_bd_dashboard(file_content: bytes, filename: str) -> str | None:
+    """
+    Auto-detect BD tracking columns and render a full dark-themed HTML dashboard.
+    Returns HTML string, or None if data doesn't have enough BD structure.
+    """
+    import unicodedata
+
+    try:
+        ext = filename.lower().rsplit(".", 1)[-1]
+        if ext in ("xlsx", "xls"):
+            df = pd.read_excel(BytesIO(file_content))
+        elif ext == "csv":
+            df = pd.read_csv(BytesIO(file_content))
+        else:
+            return None
+        if df.empty or len(df) < 2:
+            return None
+    except Exception:
+        return None
+
+    def norm(s: str) -> str:
+        return unicodedata.normalize("NFKC", str(s)).lower().strip()
+
+    col_norms = {c: norm(c) for c in df.columns}
+
+    def find_col(*keywords):
+        for c in df.columns:
+            cn = col_norms[c]
+            if any(kw in cn for kw in keywords):
+                return c
+        return None
+
+    stage_col   = find_col("stage", "giai đo", "trạng th", "trang th", "pipeline", "trạng thái")
+    cat_col     = find_col("category", "ngành", "nganh", "loại", "loai", "industry", "vertical", "nhóm")
+    partner_col = find_col("partner", "merchant", " mc", "đối tác", "doi tac", "tên mc", "tên", "name", "công ty")
+    reason_col  = find_col("reason", "lý do", "ly do", "drop reason", "note", "ghi chú")
+    action_col  = find_col("next action", "action", "hành động", "next step", "tiếp theo", "việc cần")
+    delay_col   = find_col("trễ", "tre", "delay", "overdue", "quá hạn", "số ngày")
+
+    # ── KPIs ──────────────────────────────────────────────────────────────────
+    n_total  = len(df)
+    n_golive = n_drop = n_late = 0
+
+    if stage_col:
+        sv = df[stage_col].astype(str).apply(norm)
+        n_golive = int(sv.str.contains(r"live|go.live|golive|đã live|da live").sum())
+        n_drop   = int(sv.str.contains(r"drop|dropped|rớt|thoát|từ chối|tu choi").sum())
+
+    if delay_col:
+        try:
+            dv = pd.to_numeric(df[delay_col], errors="coerce").fillna(0)
+            n_late = int((dv > 0).sum())
+        except Exception:
+            pass
+    elif stage_col:
+        sv = df[stage_col].astype(str).apply(norm)
+        n_late = int(sv.str.contains(r"trễ|tre|delay|overdue").sum())
+
+    cr_rate   = round(n_golive / n_total * 100, 1) if n_total else 0
+    drop_rate = round(n_drop   / n_total * 100, 1) if n_total else 0
+
+    # ── Funnel ────────────────────────────────────────────────────────────────
+    FUNNEL_STAGES = [
+        (r"tìm kiếm|tiep can|approached|tiếp cận", "Tìm kiếm"),
+        (r"process|đang xử|processing|in process", "Process"),
+        (r"ký kết|ky ket|signed|contract|hợp đồng", "Ký kết"),
+        (r"go.live|golive|live|đã live|da live",    "Go-live"),
+        (r"drop|dropped|rớt|từ chối",               "Dropped"),
+    ]
+    funnel_data = []
+    if stage_col:
+        sv_raw = df[stage_col].astype(str).apply(norm)
+        for pattern, label in FUNNEL_STAGES:
+            cnt = int(sv_raw.str.contains(pattern).sum())
+            if cnt > 0:
+                funnel_data.append({"label": label, "count": cnt})
+        if funnel_data:
+            first = funnel_data[0]["count"]
+            for f in funnel_data:
+                f["pct"] = round(f["count"] / first * 100) if first else 0
+
+    # ── Category donut ────────────────────────────────────────────────────────
+    cat_data = []
+    if cat_col:
+        vc = df[cat_col].dropna().astype(str).value_counts().head(8)
+        cat_data = [{"label": k, "count": int(v)} for k, v in vc.items()]
+    elif not cat_col:
+        for c in df.columns:
+            if df[c].dtype == object and 2 <= df[c].nunique() <= 20 and c != stage_col:
+                vc = df[c].dropna().astype(str).value_counts().head(8)
+                cat_data = [{"label": k, "count": int(v)} for k, v in vc.items()]
+                cat_col = c
+                break
+
+    # ── Drop reasons ──────────────────────────────────────────────────────────
+    reason_data = []
+    if reason_col:
+        if stage_col:
+            sv = df[stage_col].astype(str).apply(norm)
+            drop_df = df[sv.str.contains(r"drop|dropped|rớt|từ chối")]
+        else:
+            drop_df = df
+        vc = drop_df[reason_col].dropna().astype(str).value_counts().head(8)
+        total_r = vc.sum()
+        reason_data = [
+            {"label": k, "count": int(v), "pct": round(int(v) / total_r * 100, 1) if total_r else 0}
+            for k, v in vc.items()
+        ]
+
+    # ── Late / in-progress table rows ─────────────────────────────────────────
+    late_rows = []
+    if partner_col:
+        try:
+            if delay_col:
+                dv = pd.to_numeric(df[delay_col], errors="coerce").fillna(0)
+                tbl_df = df[dv > 0].copy()
+                tbl_df["_delay_val"] = dv[dv > 0]
+                tbl_df = tbl_df.sort_values("_delay_val", ascending=False).head(10)
+            elif stage_col:
+                sv = df[stage_col].astype(str).apply(norm)
+                tbl_df = df[sv.str.contains(r"process|ký kết|ky ket|tìm kiếm|tim kiem")].head(8)
+                tbl_df = tbl_df.copy()
+                tbl_df["_delay_val"] = None
+            else:
+                tbl_df = df.head(8).copy()
+                tbl_df["_delay_val"] = None
+
+            for _, row in tbl_df.iterrows():
+                r = {"partner": str(row.get(partner_col, ""))}
+                r["stage"]    = str(row.get(stage_col,  "")) if stage_col  else ""
+                r["category"] = str(row.get(cat_col,    "")) if cat_col    else ""
+                r["action"]   = str(row.get(action_col, "")) if action_col else ""
+                dval = row.get("_delay_val")
+                r["delay"] = int(dval) if dval is not None and not pd.isna(dval) else None
+                late_rows.append(r)
+        except Exception:
+            pass
+
+    # Must have at least funnel or categories to justify a dashboard
+    if not funnel_data and not cat_data and not reason_data:
+        return None
+
+    # ── Chart JSON for Plotly.js ──────────────────────────────────────────────
+    PALETTE = ["#5B8AF7", "#9B7FE8", "#2ECC71", "#F39C12", "#E74C3C", "#17A589", "#F1C40F", "#EC407A"]
+    STAGE_COLORS = {
+        "Tìm kiếm": "#5B8AF7", "Process": "#5B8AF7",
+        "Ký kết": "#9B7FE8", "Go-live": "#2ECC71", "Dropped": "#E74C3C",
+    }
+
+    funnel_json = json.dumps([{
+        "type": "bar", "orientation": "h",
+        "y": [f["label"] for f in funnel_data],
+        "x": [f["count"] for f in funnel_data],
+        "text": [f"{f['count']}  ({f['pct']}%)" for f in funnel_data],
+        "textposition": "inside",
+        "insidetextanchor": "start",
+        "textfont": {"color": "#fff", "size": 12},
+        "marker": {"color": [STAGE_COLORS.get(f["label"], "#5B8AF7") for f in funnel_data]},
+        "hovertemplate": "%{y}: %{x}<extra></extra>",
+    }])
+    funnel_layout = json.dumps({
+        "paper_bgcolor": "#1a1d2e", "plot_bgcolor": "#1a1d2e",
+        "margin": {"l": 80, "r": 20, "t": 10, "b": 20},
+        "font": {"color": "#cdd0de", "size": 12},
+        "xaxis": {"showgrid": False, "zeroline": False, "color": "#9aa5c4", "showticklabels": False},
+        "yaxis": {"color": "#cdd0de", "autorange": "reversed", "tickfont": {"size": 12}},
+        "height": 210, "showlegend": False,
+        "bargap": 0.35,
+    })
+
+    donut_json = json.dumps([{
+        "type": "pie", "hole": 0.52,
+        "labels": [c["label"] for c in cat_data],
+        "values": [c["count"] for c in cat_data],
+        "marker": {"colors": PALETTE[:len(cat_data)], "line": {"color": "#13151f", "width": 2}},
+        "textinfo": "percent", "textfont": {"color": "#fff", "size": 10},
+        "hovertemplate": "%{label}: %{value} (%{percent})<extra></extra>",
+        "showlegend": True,
+    }])
+    donut_layout = json.dumps({
+        "paper_bgcolor": "#1a1d2e", "plot_bgcolor": "#1a1d2e",
+        "margin": {"l": 0, "r": 100, "t": 10, "b": 10},
+        "font": {"color": "#cdd0de", "size": 10},
+        "legend": {
+            "x": 1.0, "y": 0.5, "xanchor": "left",
+            "font": {"size": 10, "color": "#cdd0de"},
+            "bgcolor": "rgba(0,0,0,0)",
+        },
+        "height": 210,
+    })
+
+    reason_json = json.dumps([{
+        "type": "bar", "orientation": "h",
+        "y": [r["label"] for r in reason_data],
+        "x": [r["count"] for r in reason_data],
+        "text": [f"{r['pct']}%" for r in reason_data],
+        "textposition": "outside",
+        "textfont": {"color": "#cdd0de", "size": 11},
+        "marker": {"color": [
+            "#E74C3C", "#F39C12", "#9B7FE8", "#17A589", "#5B8AF7", "#EC407A", "#F1C40F", "#2ECC71"
+        ][:len(reason_data)]},
+        "hovertemplate": "%{y}: %{x}<extra></extra>",
+    }])
+    reason_layout = json.dumps({
+        "paper_bgcolor": "#1a1d2e", "plot_bgcolor": "#1a1d2e",
+        "margin": {"l": 170, "r": 60, "t": 10, "b": 20},
+        "font": {"color": "#cdd0de", "size": 11},
+        "xaxis": {"showgrid": False, "zeroline": False, "color": "#9aa5c4", "showticklabels": False},
+        "yaxis": {"color": "#cdd0de", "autorange": "reversed", "tickfont": {"size": 11}},
+        "height": 210, "showlegend": False,
+        "bargap": 0.35,
+    })
+
+    # ── KPI cards HTML ────────────────────────────────────────────────────────
+    def _kpi(label, value, sub, val_color, badge, badge_bg, badge_fg):
+        return f"""<div class="kpi-card">
+  <div class="kpi-label">{label}</div>
+  <div class="kpi-value" style="color:{val_color}">{value}</div>
+  <div class="kpi-sub">{sub}</div>
+  <span class="kpi-badge" style="background:{badge_bg};color:{badge_fg}">{badge}</span>
+</div>"""
+
+    kpi_html = (
+        _kpi("Approached",  n_total,    "Tổng đối tác",        "#5B8AF7",
+             f"{cr_rate}% KPI",    "#2ECC7120", "#2ECC71")
+        + _kpi("Go-live", n_golive, "Đã live", "#2ECC71",
+               f"{round(n_golive/n_total*100,1) if n_total else 0}% KPI", "#2ECC7120", "#2ECC71")
+        + _kpi("CR Rate", f"{cr_rate}%", "Tỷ lệ chuyển đổi", "#F39C12",
+               "Cần cải thiện" if cr_rate < 20 else "On track",
+               "#F39C1220", "#F39C12")
+        + _kpi("Drop Rate", f"{drop_rate}%", "Tỷ lệ rớt",
+               "#E74C3C" if drop_rate > 15 else "#2ECC71",
+               "In range", "#2ECC7120", "#2ECC71")
+        + _kpi("Trễ", n_late, "Deal cần xử lý", "#F39C12",
+               "Hôm nay", "#E74C3C20", "#E74C3C")
+    )
+
+    # ── Table HTML ────────────────────────────────────────────────────────────
+    table_html = ""
+    if late_rows:
+        rows_html = ""
+        for r in late_rows:
+            dval = r.get("delay")
+            delay_disp  = f"{dval} ngày" if dval is not None else "–"
+            delay_color = "#E74C3C" if isinstance(dval, int) and dval > 5 else "#F39C12"
+            stage = r.get("stage", "")
+            sc = STAGE_COLORS.get(stage, "#9aa5c4")
+            rows_html += f"""<tr>
+  <td>{r.get('partner','')}</td>
+  <td><span class="badge" style="background:{sc}25;color:{sc}">{stage}</span></td>
+  <td>{r.get('category','')}</td>
+  <td>{r.get('action','')}</td>
+  <td style="color:{delay_color};font-weight:600">{delay_disp}</td>
+</tr>"""
+        count = len(late_rows)
+        title = f"DEAL TRỄ / ĐANG XỬ LÝ" if delay_col else "DANH SÁCH ĐỐI TÁC"
+        table_html = f"""<div class="panel" style="margin-top:10px">
+  <div class="panel-title">{title} <span style="color:#E74C3C">({count})</span></div>
+  <table class="dtable">
+    <thead><tr>
+      <th>PARTNER</th><th>STAGE</th><th>CATEGORY</th><th>NEXT ACTION</th><th>NGÀY TRỄ</th>
+    </tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+</div>"""
+
+    # ── 3-panel section ───────────────────────────────────────────────────────
+    panel_l = panel_c = panel_r = ""
+
+    if funnel_data:
+        panel_l = '<div class="panel"><div class="panel-title">CONVERSION FUNNEL</div><div id="ch-funnel"></div></div>'
+    else:
+        panel_l = f'<div class="panel"><div class="panel-title">TỔNG QUAN</div><div style="color:#9aa5c4;padding:16px 0;font-size:13px">{n_total:,} dòng · {len(df.columns)} cột</div></div>'
+
+    panel_c = f'<div class="panel"><div class="panel-title">PHÂN BỔ {norm(cat_col).upper() if cat_col else "NGÀNH"}</div><div id="ch-donut"></div></div>' if cat_data else \
+              f'<div class="panel"><div class="panel-title">PHÂN BỔ</div><div style="color:#9aa5c4;padding:16px 0;font-size:13px">Không phát hiện cột danh mục.</div></div>'
+
+    panel_r = '<div class="panel"><div class="panel-title">LÝ DO DROP</div><div id="ch-reason"></div></div>' if reason_data else \
+              f'<div class="panel"><div class="panel-title">THỐNG KÊ STAGE</div><div id="ch-reason"></div></div>'
+
+    # If no reason data, show stage distribution as fallback bar
+    if not reason_data and stage_col:
+        sv2 = df[stage_col].astype(str).value_counts().head(8)
+        reason_data_fb = [{"label": k, "count": int(v), "pct": round(int(v)/len(df)*100,1)} for k, v in sv2.items()]
+        reason_json = json.dumps([{
+            "type": "bar", "orientation": "h",
+            "y": [r["label"] for r in reason_data_fb],
+            "x": [r["count"] for r in reason_data_fb],
+            "text": [f"{r['pct']}%" for r in reason_data_fb],
+            "textposition": "outside",
+            "textfont": {"color": "#cdd0de", "size": 11},
+            "marker": {"color": PALETTE[:len(reason_data_fb)]},
+        }])
+
+    html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{background:#13151f;color:#cdd0de;font-family:'Segoe UI',sans-serif;font-size:13px;padding:12px}}
+.dash-title{{font-size:14px;font-weight:600;color:#e0e4f0;margin-bottom:12px;display:flex;align-items:center;gap:8px;letter-spacing:.4px}}
+.kpi-row{{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}}
+.kpi-card{{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:10px;padding:14px}}
+.kpi-label{{font-size:10px;color:#9aa5c4;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px}}
+.kpi-value{{font-size:28px;font-weight:700;line-height:1.1;margin-bottom:3px}}
+.kpi-sub{{font-size:10px;color:#9aa5c4;margin-bottom:7px}}
+.kpi-badge{{display:inline-block;font-size:10px;font-weight:600;padding:2px 8px;border-radius:4px;letter-spacing:.3px}}
+.panels{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}}
+.panel{{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:10px;padding:14px}}
+.panel-title{{font-size:10px;font-weight:700;color:#9aa5c4;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:8px}}
+.dtable{{width:100%;border-collapse:collapse;font-size:12px}}
+.dtable th{{text-align:left;color:#9aa5c4;font-size:10px;letter-spacing:.8px;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid #2a2d3e}}
+.dtable td{{padding:8px;border-bottom:1px solid #1e2030;color:#cdd0de}}
+.dtable tr:hover td{{background:#1e2030}}
+.badge{{display:inline-block;font-size:10px;font-weight:600;padding:2px 8px;border-radius:4px}}
+</style>
+</head>
+<body>
+<div class="dash-title">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#5B8AF7" stroke-width="2">
+    <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
+    <rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>
+  </svg>
+  BD Intelligence Dashboard — {filename}
+</div>
+<div class="kpi-row">{kpi_html}</div>
+<div class="panels">{panel_l}{panel_c}{panel_r}</div>
+{table_html}
+<script>
+var CFG={{displayModeBar:false,responsive:true}};
+if(document.getElementById('ch-funnel'))
+  Plotly.newPlot('ch-funnel',{funnel_json},{funnel_layout},CFG);
+if(document.getElementById('ch-donut'))
+  Plotly.newPlot('ch-donut',{donut_json},{donut_layout},CFG);
+if(document.getElementById('ch-reason'))
+  Plotly.newPlot('ch-reason',{reason_json},{reason_layout},CFG);
+</script>
+</body></html>"""
+    return html
