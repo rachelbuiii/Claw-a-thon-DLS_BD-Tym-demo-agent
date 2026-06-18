@@ -4,7 +4,7 @@
 
 Trong môi trường fintech cạnh tranh cao, đội ngũ Business Development phải liên tục theo dõi thị trường, đánh giá đối thủ và xác định cơ hội hợp tác — nhưng phần lớn thời gian lại bị tiêu tốn vào việc thu thập và tổng hợp thông tin thủ công từ hàng chục nguồn rời rạc.
 
-**BD INTELLIGENCE AGENT** được xây dựng để giải quyết bài toán đó — một trợ lý AI toàn năng, có khả năng thực hiện nghiên cứu chuyên sâu theo yêu cầu và trả về insight có cấu trúc trong vài phút.
+**BD INTELLIGENCE AGENT** được xây dựng để giải quyết bài toán đó — một trợ lý AI toàn năng, có khả năng thực hiện nghiên cứu chuyên sâu theo yêu cầu và trả về insight có cấu trúc trong vài giây.
 
 Agent tích hợp 5 năng lực cốt lõi:
 
@@ -14,11 +14,11 @@ Agent tích hợp 5 năng lực cốt lõi:
 - **Execute** — Tạo action plan, Workflow, Follow up, Reminder
 - **CRM & Partnership** — Merchant profile, Opportunities tracking, Next actions
 
-Dữ liệu được tổng hợp từ nhiều nguồn uy tín: báo tài chính, báo cáo thị trường, website doanh nghiệp, và các ấn phẩm ngành.
+Dữ liệu được tổng hợp từ nhiều nguồn uy tín: báo tài chính, báo cáo thị trường, website doanh nghiệp, và các ấn phẩm đa ngành.
 
 ## Người dùng
 
-Business Development Manager, Partnership Manager và Strategy Analyst — những người cần thông tin nhanh, chính xác, phân tích dữ liệu tức thì và trợ lý quản trị task hiệu quả.
+Business Development, Partnership và Strategy Analyst — những người cần thông tin nhanh, chính xác, phân tích dữ liệu tức thì và trợ lý quản trị task hiệu quả.
 
 ## Giá trị mang lại
 
