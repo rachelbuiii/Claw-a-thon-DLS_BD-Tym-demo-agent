@@ -3,10 +3,20 @@ BD Intelligence Agent — Streamlit UI (Dashboard Design)
 Run: streamlit run app.py
 """
 import os
+import base64
+from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
+
+def _asset_b64(filename: str) -> str | None:
+    p = Path(__file__).parent / "assets" / filename
+    if p.exists():
+        ext = p.suffix.lstrip(".")
+        mime = "svg+xml" if ext == "svg" else ext
+        return f"data:image/{mime};base64,{base64.b64encode(p.read_bytes()).decode()}"
+    return None
 
 # ─── Page Config ──────────────────────────────────────────────────────────────
 
@@ -76,7 +86,7 @@ _SKILL_META = {
     "research/competitor": (
         "Phân tích đối thủ",
         "Đánh giá đối thủ cạnh tranh theo chiều sâu",
-        "VD: Phân tích MoMo vs VNPay về merchant network...",
+        "VD: Phân tích đối thủ cạnh tranh về merchant network...",
     ),
     "research/brand_research": (
         "Tìm thương hiệu",
@@ -226,7 +236,6 @@ def _render_research_overview():
 .rdb-qp-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .rdb-qp-text{font-size:12px;color:#1a1d2e;flex:1;line-height:1.4}
 .rdb-qp-badge{font-size:10px;padding:2px 8px;border-radius:4px;flex-shrink:0;white-space:nowrap}
-/* ── White card columns ───────────────────────────────────────────────── */
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] [data-testid="stColumn"] {
     background: white !important;
     border-radius: 12px !important;
@@ -235,7 +244,6 @@ def _render_research_overview():
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] [data-testid="stColumn"] > div {
     padding: 6px 14px 14px !important;
 }
-/* ── Bắt đầu / → buttons inside panels ───────────────────────────────── */
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] .stButton > button {
     font-size: 11px !important;
     padding: 4px 12px !important;
@@ -250,8 +258,8 @@ def _render_research_overview():
 [data-testid="stMain"] [data-testid="stHorizontalBlock"] .stButton > button:hover {
     background: #f0f2ff !important;
 }
-</style>
-<div class="rdb-kpi-row">
+</style>""", unsafe_allow_html=True)
+    st.markdown("""<div class="rdb-kpi-row">
   <div class="rdb-kpi">
     <div class="rdb-kpi-top">
       <span class="rdb-kpi-label">Công cụ nghiên cứu</span>
@@ -300,8 +308,8 @@ def _render_research_overview():
           <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
       </div>
     </div>
-    <div class="rdb-kpi-num">3</div>
-    <div class="rdb-kpi-delta" style="color:#A32D2D">MoMo · VNPay · Payoo</div>
+    <div class="rdb-kpi-num">4</div>
+    <div class="rdb-kpi-delta" style="color:#A32D2D">Đối thủ cạnh tranh</div>
   </div>
 </div>
 """, unsafe_allow_html=True)
@@ -321,7 +329,7 @@ def _render_research_overview():
          ("building-store", ["ShopeeFood", "GrabFood", "Google Maps"]),
         ),
         ("research/competitor", "Phân tích đối thủ",
-         "So sánh Zalopay vs MoMo/VNPay/Payoo — website, báo chí",
+         "So sánh Zalopay vs đối thủ cạnh tranh — website, báo chí",
          "#FAECE7", "#993C1D",
          ("sword", ["Website", "LinkedIn", "CafeBiz"]),
         ),
@@ -437,7 +445,7 @@ def _render_research_overview():
         _quick_prompts = [
             ("research/brand_research",    "Nghiên cứu thương hiệu [Tên]",                 "#534AB7", "#EEEDFE", "Thương hiệu"),
             ("research/market_research",   "Phân tích thị trường [Ngành] 2025",             "#185FA5", "#E6F1FB", "Thị trường"),
-            ("research/competitor",        "So sánh MoMo / VNPay / Payoo với Zalopay",      "#993C1D", "#FAECE7", "Đối thủ"),
+            ("research/competitor",        "So sánh đối thủ cạnh tranh với Zalopay",         "#993C1D", "#FAECE7", "Đối thủ"),
             ("research/industry_trends",   "Xu hướng thanh toán số ngành [Ngành] 2025",     "#0F6E56", "#E1F5EE", "Xu hướng"),
         ]
         st.markdown('<div class="rdb-panel-title" style="padding-top:4px">Quick prompts</div>'
@@ -1909,10 +1917,25 @@ def _render_crm_overview():
 
 st.markdown("""<style>
 /* ── Hide Streamlit chrome ─────────────────────────────────── */
-header[data-testid="stHeader"] { display: none !important; }
 #MainMenu { visibility: hidden !important; }
 footer { display: none !important; }
 .stDeployButton { display: none !important; }
+
+/* ── Header: transparent, keep toolbar actions (bell + account) ── */
+[data-testid="stHeader"] {
+    background: transparent !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
+}
+/* ── Hide top nav section ("Research" search bar) — Streamlit 1.58 ── */
+[data-testid="stTopNavSection"],
+[data-testid="stSidebarNav"],
+[data-testid="stSidebarNavItems"],
+[data-testid="stSidebarNavSeparator"],
+[data-testid="stSidebarNavViewButton"],
+[data-testid="stNavSectionHeader"] {
+    display: none !important;
+}
 
 /* ── App & main area background ───────────────────────────── */
 .stApp,
@@ -2143,28 +2166,59 @@ if "current_group" not in st.session_state:
 with st.sidebar:
     # Logo + brand
     st.markdown("""
-    <div style="padding:2px 0 18px;">
-        <div style="width:44px;height:44px;border-radius:11px;background:#3d5af1;
-                    display:flex;align-items:center;justify-content:center;margin-bottom:11px;">
-            <svg width="24" height="24" viewBox="0 0 26 26" fill="none" aria-hidden="true">
-                <circle cx="13" cy="13" r="2.5" fill="white"/>
-                <circle cx="4.5" cy="4.5" r="1.8" stroke="white" stroke-width="1.5"/>
-                <circle cx="21.5" cy="4.5" r="1.8" stroke="white" stroke-width="1.5"/>
-                <circle cx="4.5" cy="21.5" r="1.8" stroke="white" stroke-width="1.5"/>
-                <circle cx="21.5" cy="21.5" r="1.8" stroke="white" stroke-width="1.5"/>
-                <line x1="5.8" y1="5.8" x2="11.1" y2="11.1" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-                <line x1="20.2" y1="5.8" x2="14.9" y2="11.1" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-                <line x1="5.8" y1="20.2" x2="11.1" y2="14.9" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-                <line x1="20.2" y1="20.2" x2="14.9" y2="14.9" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
+    <div style="padding:2px 0 14px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:7px;">
+            <div style="width:38px;height:38px;border-radius:9px;flex-shrink:0;
+                        background:linear-gradient(145deg,#060c1a,#0c1828);
+                        display:flex;align-items:center;justify-content:center;
+                        box-shadow:0 0 0 1px rgba(61,220,255,0.18),
+                                   0 0 10px rgba(59,130,246,0.28);">
+                <svg width="24" height="21" viewBox="0 0 44 36" fill="none"
+                     style="filter:drop-shadow(0 0 2px rgba(96,165,250,0.5))">
+                    <!-- Left hemisphere — dark blue -->
+                    <path d="M22 6 L17 4 L12 4 L8 7 L5 11 L4 16 L6 21 L10 24 L16 25 L22 25"
+                          stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <!-- Right hemisphere — cyan -->
+                    <path d="M22 6 L27 4 L32 4 L36 7 L39 11 L40 16 L38 21 L34 24 L28 25 L22 25"
+                          stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <!-- Center divider -->
+                    <line x1="22" y1="6" x2="22" y2="25" stroke="#60a5fa" stroke-width="1.3" opacity="0.7"/>
+                    <!-- Left traces -->
+                    <line x1="7"  y1="12" x2="20" y2="12" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="6"  y1="17" x2="20" y2="17" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="8"  y1="22" x2="20" y2="22" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+                    <!-- Right traces -->
+                    <line x1="24" y1="12" x2="37" y2="12" stroke="#22d3ee" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="24" y1="17" x2="38" y2="17" stroke="#22d3ee" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="24" y1="22" x2="36" y2="22" stroke="#22d3ee" stroke-width="1.5" stroke-linecap="round"/>
+                    <!-- Left nodes -->
+                    <circle cx="7"  cy="12" r="2" fill="#3b82f6"/>
+                    <circle cx="20" cy="12" r="2" fill="#60a5fa"/>
+                    <circle cx="6"  cy="17" r="2" fill="#3b82f6"/>
+                    <circle cx="20" cy="17" r="2" fill="#60a5fa"/>
+                    <circle cx="8"  cy="22" r="2" fill="#3b82f6"/>
+                    <circle cx="20" cy="22" r="2" fill="#60a5fa"/>
+                    <!-- Right nodes -->
+                    <circle cx="24" cy="12" r="2" fill="#22d3ee"/>
+                    <circle cx="37" cy="12" r="2" fill="#38bdf8"/>
+                    <circle cx="24" cy="17" r="2" fill="#22d3ee"/>
+                    <circle cx="38" cy="17" r="2" fill="#38bdf8"/>
+                    <circle cx="24" cy="22" r="2" fill="#22d3ee"/>
+                    <circle cx="36" cy="22" r="2" fill="#38bdf8"/>
+                </svg>
+            </div>
+            <div>
+                <div style="font-size:14px;font-weight:600;color:#ffffff;letter-spacing:0.6px;
+                            line-height:1.15;white-space:nowrap;">BD INTELLIGENCE</div>
+                <div style="font-size:11px;font-weight:700;letter-spacing:2.5px;line-height:1.2;
+                            white-space:nowrap;color:#22d3ee;">AGENT</div>
+            </div>
         </div>
-        <div style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:-0.4px;line-height:1.25;">
-            BD Intelligence<br>Agent</div>
-        <div style="display:flex;align-items:center;gap:4px;margin-top:6px;">
-            <div style="width:6px;height:6px;border-radius:50%;background:#1D9E75;flex-shrink:0;"></div>
-            <span style="font-size:10px;color:#1D9E75;letter-spacing:0.3px;">Active</span>
+        <div style="display:flex;align-items:center;gap:4px;">
+            <div style="width:5px;height:5px;border-radius:50%;background:#1D9E75;flex-shrink:0;"></div>
+            <span style="font-size:9px;color:#1D9E75;letter-spacing:0.3px;">Active</span>
         </div>
-        <div style="font-size:10px;color:#353d60;margin-top:3px;letter-spacing:0.2px;">AI Platform</div>
+        <div style="font-size:9px;color:#353d60;margin-top:2px;letter-spacing:0.2px;">AI Platform</div>
     </div>
     """, unsafe_allow_html=True)
 
